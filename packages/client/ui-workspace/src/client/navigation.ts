@@ -68,6 +68,16 @@ export interface UiWorkspace {
    */
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
   /**
+   * Give this frame's Session selection to an embedding host. Call it from a
+   * plugin's apply, before the Workspace and Session catalogs first settle.
+   * While at least one claim is held, startup restoration does not run, the
+   * selection is not written to or read from the persisted current-Session
+   * value, and startSession does nothing; the host shows Sessions through openSession.
+   * @returns a disposer that releases this claim. Releasing the last claim
+   * before any Session is shown runs the deferred startup restoration.
+   */
+  claimSelection(): () => void
+  /**
    * Archive a Session and clear it when it is the current selection.
    * @param sessionId - Session to archive.
    * @param options - `stopActivity` asks the Host to stop the Session's running work instead of refusing.
@@ -133,9 +143,12 @@ export class DirectoryBrowseError extends Error {
 class UiWorkspaceService extends Service implements UiWorkspace {
   private readonly connecting = new Map<WorkspaceId, Promise<SessionId>>()
   private readonly lifetime = new AbortController()
-  private readonly selection = createSnapshotStore<MainSelection>(
+  private readonly persistedSelection = createSnapshotStore<MainSelection>(
     {}, { persist: { name: 'dsh.sessions.current' } },
   )
+  private readonly hostSelection = createSnapshotStore<MainSelection>({})
+  private selectionClaims = 0
+  private resumeNavigation: (() => void) | undefined
   private mainReference: SessionReference | undefined
 
   /**
@@ -227,6 +240,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
+    if (this.selectionClaims > 0) return
     const draftOptions = options === undefined ? undefined : { ...options }
     const initializeDraft = draftOptions !== undefined
       && (draftOptions.prompt !== undefined || draftOptions.clearPreviousDraft === true)
@@ -267,6 +281,22 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const message = this.ctx.locale.bind('workspace')('draft.initializationFailed')
     this.notify({ kind: 'createFailed', message })
     throw new Error(message)
+  }
+
+  claimSelection(): () => void {
+    this.selectionClaims += 1
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.selectionClaims -= 1
+      if (this.selectionClaims === 0) this.resumeNavigation?.()
+    }
+  }
+
+  /** The persisted value for native selection, or a frame-local value while a host owns it. */
+  private get selection(): typeof this.persistedSelection {
+    return this.selectionClaims > 0 ? this.hostSelection : this.persistedSelection
   }
 
   async archiveSession(sessionId: SessionId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
@@ -315,7 +345,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     const reconcile = (): void => {
       if (this.lifetime.signal.aborted) return
       if (this.clearArchivedCurrent()) return
-      if (initial !== 'waiting') return
+      if (initial !== 'waiting' || this.selectionClaims > 0) return
       const workspace = this.workspaces.list.getSnapshot()
       const sessions = this.sessions.list.getSnapshot()
       if (workspace.phase !== 'ready' || sessions.phase !== 'ready') return
@@ -336,8 +366,10 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
     const disposeWorkspaces = this.workspaces.list.subscribe(reconcile)
     const disposeSessions = this.sessions.list.subscribe(reconcile)
+    this.resumeNavigation = reconcile
     reconcile()
     return () => {
+      this.resumeNavigation = undefined
       this.lifetime.abort()
       disposeSessions()
       disposeWorkspaces()

@@ -290,7 +290,7 @@ function bench(options: BenchOptions = {}) {
   const layout = new LayoutController({
     selectPanel: vi.fn(), retainMainPanels: vi.fn(),
     setSidebar: vi.fn(), toggleSidebar: vi.fn(), setViewportWidth: vi.fn(),
-    setRightbar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
+    setRightbar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(), setNavigationHidden: vi.fn(),
   }, () => true, createSnapshotStore({ activePanelId: null }))
   const selectPanel = vi.spyOn(layout, 'selectPanel')
   ctx.provide('layout', layout)
@@ -1183,6 +1183,45 @@ describe('UiWorkspaceService', () => {
     b.sessions.list.set(sessionState([summary('saved')]))
     expect(b.sessions.retained[0]!.reference.sessionId).toBe(saved)
     expect(b.selectPanel.mock.calls).toEqual([[panel]])
+  })
+
+  describe('host-owned selection', () => {
+    it('skips startup restoration and persistence while claimed, and starts no New Session', async () => {
+      const backing = persistSelection({ sessionId: sid('saved') })
+      const b = bench()
+      const release = b.uiWorkspace.claimSelection()
+      b.sessions.list.set(sessionState([summary('saved'), summary('host')]))
+      b.workspaces.list.set(workspaceState([workspace('a', [sid('saved'), sid('host')])]))
+      await setImmediate()
+      expect(b.sessions.retain).not.toHaveBeenCalled()
+      b.uiWorkspace.startSession(wid('a'))
+      await setImmediate()
+      expect(b.sessions.create).not.toHaveBeenCalled()
+      b.uiWorkspace.openSession(sid('host'))
+      expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('host'), { source: 'mainView' })
+      expect(JSON.parse(backing.get('dsh.sessions.current')!)).toEqual({ sessionId: sid('saved') })
+      release()
+      await setImmediate()
+      expect(b.sessions.retain).toHaveBeenCalledOnce()
+      b.uiWorkspace.openSession(sid('saved'))
+      expect(JSON.parse(backing.get('dsh.sessions.current')!)).toEqual({ sessionId: sid('saved') })
+    })
+
+    it('runs the deferred startup restoration when the last claim is released before any Session is shown', async () => {
+      persistSelection({ sessionId: sid('saved') })
+      const b = bench()
+      const first = b.uiWorkspace.claimSelection()
+      const second = b.uiWorkspace.claimSelection()
+      b.sessions.list.set(sessionState([summary('saved')]))
+      b.workspaces.list.set(workspaceState([workspace('a', [sid('saved')])]))
+      await setImmediate()
+      first()
+      first()
+      await setImmediate()
+      expect(b.sessions.retain).not.toHaveBeenCalled()
+      second()
+      expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('saved'), { source: 'mainView' })
+    })
   })
 
   it('restores a persisted subagent address without a parent catalog', () => {

@@ -26,7 +26,6 @@ import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx
 import { WorkspacePicker } from '../src/client/WorkspacePicker.tsx'
 import { FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
-import { apply as hostApply } from '../src/index.ts'
 
 const sid = (id: string) => id as SessionId
 const summary = (id: string, updatedAt: number): SessionSummary => ({
@@ -178,8 +177,17 @@ function viewInstance(slots: SlotRegistry) {
 const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 describe('ui-workspace apply', () => {
-  it('keeps the host Loader entry inert', () => {
-    expect(hostApply).not.toThrow()
+  it('adopts the Host-embedded managed Workspaces setting for the browser and picker', async () => {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    ;(globalThis as Record<string, unknown>)['__DSH_WORKSPACE_BROWSER_CONFIG__'] = { managedWorkspaces: true }
+    onTestFinished(() => { delete (globalThis as Record<string, unknown>)['__DSH_WORKSPACE_BROWSER_CONFIG__'] })
+    declare(b.slots, 'sidebar.workspaces', 'conversation.hero.workspace')
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
+    const picker = faceOf(b.slots.entries('conversation.hero.workspace')[0]!) as WorkspacePickerInjected
+    expect(browser.managedWorkspaces).toBe(true)
+    expect(picker.managedWorkspaces).toBe(true)
   })
 
   it('declares the services it drives', () => {

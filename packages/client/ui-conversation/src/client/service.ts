@@ -32,6 +32,29 @@ import type {
 } from './contract/input.ts'
 import type { InputSubmitMode } from './contract/composer-submission.ts'
 
+/** Most annotation texts remembered for queue presentation; older entries are forgotten first. */
+const SUBMISSION_ANNOTATION_MEMORY = 256
+
+/** One text block a submission preparer appends after the user's own prompt content. */
+export interface SubmissionTextBlock {
+  readonly type: 'text'
+  readonly text: string
+}
+
+/** The submission a preparer contributes to. */
+export interface SubmissionPreparationRequest {
+  /** Session receiving the prompt; a subagent continuation names its child Session. */
+  readonly sessionId: SessionId
+  /** Cancellation for the complete Host admission, when the caller supplied one. */
+  readonly signal?: AbortSignal | undefined
+}
+
+/**
+ * Contributes text blocks to one user submission. A rejection fails that
+ * submission before Host admission; the composer then restores the draft.
+ */
+export type SubmissionPreparer = (request: SubmissionPreparationRequest) => Promise<readonly SubmissionTextBlock[]>
+
 /**
  * The outward conversation face (`ctx.conversation`): the scope-addressed
  * verbs and the input registry other plugins may reach — and exactly what a
@@ -51,6 +74,24 @@ export interface IConversation {
    * @returns completion; business failures reject (and land in promptError).
    */
   send(text: string): Promise<void>
+  /**
+   * Append preparer-supplied text blocks to every prompt the user submits
+   * through the composer or `send`. The blocks reach the Host after the user's
+   * content but are absent from the local submission echo, the queue preview
+   * and the queue editor, which keeps them when an edit is saved. A Host plugin
+   * is expected to consume them before the model step. Preparers run in
+   * registration order, after the echo appears; a rejection fails the submission.
+   * @param preparer - returns the blocks for one submission, possibly none.
+   * @returns a disposer that unregisters the preparer.
+   */
+  addSubmissionPreparer(preparer: SubmissionPreparer): () => void
+  /**
+   * Whether a prompt text block was appended by a submission preparer in this
+   * browser; recent contributions only, for presentation decisions.
+   * @param text - one text block's exact text.
+   * @returns true for a remembered preparer contribution.
+   */
+  isSubmissionAnnotation(text: string): boolean
   /**
    * Apply one edit, remove, or Steer operation to a pending queue occurrence.
    * @param itemId - agent-owned inbox occurrence identity.
@@ -169,6 +210,8 @@ export class ConversationController extends Service implements IConversation {
   }> = []
   private activeFileUploads = 0
   private readonly maxConcurrentFileUploads: number
+  private readonly submissionPreparers = new Set<SubmissionPreparer>()
+  private readonly submissionAnnotations = new Set<string>()
 
   /**
    * @param ctx - owning root context (the plugin apply context; the service
@@ -208,7 +251,8 @@ export class ConversationController extends Service implements IConversation {
    */
   async send(text: string): Promise<void> {
     const session = this.scopedSession('send')
-    const result = await session.prompt([{ type: 'text', text }], 'queue')
+    const annotations = await this.prepareSubmission(session.sessionId)
+    const result = await session.prompt([{ type: 'text', text }, ...annotations], 'queue')
     if (!result.ok) throw new Error(`conversation.send failed: ${result.error.code}: ${result.error.message}`)
   }
 
@@ -264,7 +308,8 @@ export class ConversationController extends Service implements IConversation {
     const snapshot = session.getSnapshot()
     if (snapshot.subagent !== null) {
       const uploaded = await serializeAttachments()
-      const content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
+      const annotations = await this.prepareSubmission(session.sessionId, signal)
+      const content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }]), ...annotations]
       const result = await session.prompt(content, mode, signal)
       return result.ok ? { kind: 'success' } : { kind: 'error' }
     }
@@ -285,7 +330,8 @@ export class ConversationController extends Service implements IConversation {
     try {
       await nextPaint()
       const uploaded = await serializeAttachments()
-      content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
+      const annotations = await this.prepareSubmission(session.sessionId, signal)
+      content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }]), ...annotations]
     } catch (error) {
       submission.abandon()
       throw error
@@ -517,6 +563,33 @@ export class ConversationController extends Service implements IConversation {
   }
 
   /** Resolve the caller scope's session face or throw on root contexts. */
+  addSubmissionPreparer(preparer: SubmissionPreparer): () => void {
+    this.submissionPreparers.add(preparer)
+    return () => { this.submissionPreparers.delete(preparer) }
+  }
+
+  isSubmissionAnnotation(text: string): boolean {
+    return this.submissionAnnotations.has(text)
+  }
+
+  /** Run every preparer in registration order and remember the texts they contribute. */
+  private async prepareSubmission(sessionId: SessionId, signal?: AbortSignal): Promise<SubmissionTextBlock[]> {
+    const blocks: SubmissionTextBlock[] = []
+    for (const preparer of [...this.submissionPreparers]) {
+      blocks.push(...await preparer({ sessionId, signal }))
+      signal?.throwIfAborted()
+    }
+    for (const block of blocks) {
+      this.submissionAnnotations.delete(block.text)
+      this.submissionAnnotations.add(block.text)
+      if (this.submissionAnnotations.size > SUBMISSION_ANNOTATION_MEMORY) {
+        const [oldest] = this.submissionAnnotations
+        if (oldest !== undefined) this.submissionAnnotations.delete(oldest)
+      }
+    }
+    return blocks
+  }
+
   private scopedSession(op: string): SessionFace {
     const id = this.scopeId(op)
     const binding = this.requireSessions().binding(id)

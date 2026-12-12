@@ -175,6 +175,8 @@ root
 │     ├─ conversation.input.left
 │     ├─ conversation.input.right
 │     ├─ conversation.hero.brand.mark
+│     ├─ conversation.hero.brand.title
+│     ├─ conversation.hero.description
 │     ├─ conversation.hero.workspace
 │     │  └─ conversation.hero.workspace.directoryFlow
 │     └─ conversation.hero.agentPreset

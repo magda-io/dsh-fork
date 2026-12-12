@@ -17,7 +17,14 @@ import css from './QueueDock.module.css'
 const EMPTY_QUEUE = [] as const
 const QUEUE_PREVIEW_CHARS = 200
 
-function previewOf(content: InboxState['next-turn'][number]['content']): string {
+type QueueContent = InboxState['next-turn'][number]['content']
+
+/** Content the user wrote, without blocks a submission preparer appended. */
+function userContent(content: QueueContent, isAnnotation: (text: string) => boolean): QueueContent {
+  return content.filter(block => block.type !== 'text' || !isAnnotation(block.text))
+}
+
+function previewOf(content: QueueContent): string {
   const flat = content
     .filter(block => block.type !== 'image' && block.type !== 'file')
     .map(block => (block.type === 'text' ? block.text : `[${block.type}]`))
@@ -37,6 +44,8 @@ export interface QueueDockInjected {
   notify: (level: 'info' | 'error', text: string) => void
   /** Resolve one durable queued image into a session-scoped browser URL. */
   loadImage: (attachment: ImageAttachmentRef) => Promise<string>
+  /** Whether a text block was appended by a submission preparer rather than typed by the user. */
+  isSubmissionAnnotation: (text: string) => boolean
 }
 
 /**
@@ -106,7 +115,7 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * collapsible count header; an empty queue renders nothing. Local queued submissions
  * show sending status and disabled actions until their Host queue rows arrive.
  */
-export function QueueDock({ useSession, useProjection, updateQueue, notify, loadImage, t }: QueueDockProps) {
+export function QueueDock({ useSession, useProjection, updateQueue, notify, loadImage, isSubmissionAnnotation, t }: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const queue = useMemo(() => {
@@ -127,7 +136,11 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   const rowCount = queue.length + pendingQueue.length
   const running = useSession(s => s.running)
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
-  const [editing, setEditing] = useState<{ id: MessageId; text: string } | null>(null)
+  const [editing, setEditing] = useState<{
+    id: MessageId
+    text: string
+    annotations: readonly { readonly type: 'text'; readonly text: string }[]
+  } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
   const listId = useId()
@@ -164,7 +177,7 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
     if (editing === null || editing.text.trim() === '') return
     if (await applyAction(
       editing.id,
-      { kind: 'edit', content: [{ type: 'text', text: editing.text }] },
+      { kind: 'edit', content: [{ type: 'text', text: editing.text }, ...editing.annotations] },
       t('queue.editFailed'),
     )) setEditing(null)
   }
@@ -194,7 +207,8 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
         <ul id={listId} className={css.list} hidden={!listVisible}>
           {listVisible && queue.map((row) => {
             const attachments = queueAttachments(row.content)
-            const text = textOf(row.content)
+            const typed = userContent(row.content, isSubmissionAnnotation)
+            const text = textOf(typed)
             return (
               <li key={row.id} className={css.row}>
                 {/* Single-item strip has no count header, so the row itself carries the queue glyph. */}
@@ -204,7 +218,7 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
                     <InlineEditor
                       value={editing.text}
                       label={t('queue.edit')}
-                      onChange={(text) => { setEditing({ id: row.id, text }) }}
+                      onChange={(text) => { setEditing({ ...editing, text }) }}
                       onSave={() => { void saveEdit() }}
                       onCancel={() => { setEditing(null) }}
                     />
@@ -231,7 +245,7 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
                             ))}
                         </span>
                       )}
-                      <span className={css.preview}>{projectUserText(previewOf(row.content), [])}</span>
+                      <span className={css.preview}>{projectUserText(previewOf(typed), [])}</span>
                     </>
                   )}
                 {queueMutable && <div className={css.actions}>
@@ -274,7 +288,15 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
                             title={text === null ? t('queue.edit.unsupported') : undefined}
                             disabled={busy !== null || text === null}
                             onClick={() => {
-                              if (text !== null) setEditing({ id: row.id, text: text })
+                              if (text !== null) {
+                                setEditing({
+                                  id: row.id,
+                                  text,
+                                  annotations: row.content.flatMap(block => block.type === 'text' && isSubmissionAnnotation(block.text)
+                                    ? [{ type: 'text' as const, text: block.text }]
+                                    : []),
+                                })
+                              }
                             }}
                           >
                             <IconEditOutlineRegular size={14} />
@@ -404,6 +426,7 @@ export const queueDockEntry = {
           updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
           notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),
+          isSubmissionAnnotation: text => conversation.isSubmissionAnnotation(text),
         }
       },
     }, QueueDock))

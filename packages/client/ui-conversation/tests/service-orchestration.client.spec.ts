@@ -79,6 +79,10 @@ describe('ConversationController', () => {
     await b.scoped.cancel()
     await b.scoped.loadOlder()
     expect(b.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'hello' }], 'queue')
+    const dispose = b.root.addSubmissionPreparer(async () => [{ type: 'text', text: '<ctx>' }])
+    await b.scoped.send('again')
+    expect(b.prompt).toHaveBeenLastCalledWith([{ type: 'text', text: 'again' }, { type: 'text', text: '<ctx>' }], 'queue')
+    dispose()
     expect(b.updateQueue).toHaveBeenCalledWith('item-1', { kind: 'remove' })
     expect(b.cancel).toHaveBeenCalledOnce()
     expect(b.loadOlder).toHaveBeenCalledOnce()
@@ -755,6 +759,49 @@ describe('sendSession submission echo', () => {
     await b.runtime.dispose()
   })
 
+  it('appends preparer blocks after the echo, outside its text, and remembers them as annotations', async () => {
+    const b = await echoBench()
+    try {
+      const session = b.runtime.sessions.binding('s1')!.session
+      const requests: { sessionId: string; signal: AbortSignal | undefined }[] = []
+      const first = b.root.addSubmissionPreparer(async (request) => {
+        requests.push({ sessionId: request.sessionId, signal: request.signal })
+        return [{ type: 'text', text: '<a>' }]
+      })
+      b.root.addSubmissionPreparer(async () => [{ type: 'text', text: '<b>' }])
+      const signal = new AbortController().signal
+      await expect(b.root.sendSession(session, '问题', [], 'queue', signal)).resolves.toEqual({ kind: 'success' })
+      expect((await b.begun).text).toBe('问题')
+      expect(requests).toEqual([{ sessionId: session.sessionId, signal }])
+      expect(b.prompt).toHaveBeenCalledWith(
+        [{ type: 'text', text: '问题' }, { type: 'text', text: '<a>' }, { type: 'text', text: '<b>' }],
+        'queue', signal, 'req-echo',
+      )
+      expect(b.root.isSubmissionAnnotation('<a>')).toBe(true)
+      expect(b.root.isSubmissionAnnotation('问题')).toBe(false)
+      first()
+      await b.root.sendSession(session, '再问', [], 'queue')
+      expect(b.prompt).toHaveBeenLastCalledWith([{ type: 'text', text: '再问' }, { type: 'text', text: '<b>' }], 'queue', undefined, 'req-echo')
+    } finally {
+      b.restore()
+    }
+    await b.runtime.dispose()
+  })
+
+  it('abandons the echo without prompting when a preparer rejects', async () => {
+    const b = await echoBench()
+    try {
+      const session = b.runtime.sessions.binding('s1')!.session
+      b.root.addSubmissionPreparer(() => Promise.reject(new Error('context unavailable')))
+      await expect(b.root.sendSession(session, 'x', [], 'queue')).rejects.toThrow('context unavailable')
+      expect(b.abandon).toHaveBeenCalledOnce()
+      expect(b.prompt).not.toHaveBeenCalled()
+    } finally {
+      b.restore()
+    }
+    await b.runtime.dispose()
+  })
+
   it('sends a subagent continuation without registering an unobservable echo', async () => {
     const b = await bench()
     const session = b.runtime.sessions.binding('s1')!.session
@@ -770,6 +817,9 @@ describe('sendSession submission echo', () => {
     await expect(b.root.sendSession(session, '继续', [], 'queue')).resolves.toEqual({ kind: 'success' })
     expect(beginSubmission).not.toHaveBeenCalled()
     expect(prompt).toHaveBeenCalledWith([{ type: 'text', text: '继续' }], 'queue', undefined)
+    b.root.addSubmissionPreparer(async request => [{ type: 'text', text: `<${request.sessionId}>` }])
+    await b.root.sendSession(session, '再继续', [], 'queue')
+    expect(prompt).toHaveBeenLastCalledWith([{ type: 'text', text: '再继续' }, { type: 'text', text: `<${session.sessionId}>` }], 'queue', undefined)
     await b.runtime.dispose()
   })
 })

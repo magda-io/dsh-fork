@@ -11,7 +11,7 @@ import type {
   PropsStore, SlotHookFactory, SnapshotSelectorHook,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownFileMentions, MarkdownLinkResolver, MarkdownResolvedLink } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { createChatStore } from '../stores.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
@@ -118,10 +118,26 @@ export interface ChatFileMentions {
   forClosing(owner: TurnTailOwnerProps, sessionId: SessionId): MarkdownFileMentions | undefined
 }
 
+/**
+ * Optional owner of application links in Chat messages, for an embedding host
+ * whose links name its own pages rather than workspace files or websites.
+ */
+export interface ChatLinkResolver {
+  /**
+   * Recognize one authored message link before Chat's file and URL handling.
+   * @param url - destination exactly as authored.
+   * @param sessionId - viewed Session.
+   * @returns the resolved link, or undefined to keep Chat's default handling.
+   */
+  resolve(url: string, sessionId: SessionId): MarkdownResolvedLink | undefined
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Optional prose file-mention provider. */
     chatFileMentions: ChatFileMentions
+    /** Optional application-link resolver for message Markdown. */
+    chatLinkResolver: ChatLinkResolver
   }
 }
 
@@ -246,6 +262,8 @@ export interface ChatViewInjected {
   openSkill: (name: string) => void
   /** Open one HTTP(S) message link at the selected destination, using an external tab if Sidebar Browser is unavailable. */
   openExternalLink: (url: string) => void
+  /** Resolve one authored message link through the optional application-link resolver. */
+  resolveLink: MarkdownLinkResolver
   openFile: (path: string, options?: OpenFileOptions) => Promise<void>
   loadOlder: () => void
   /** Jump loader: page history back through seq; resolves when the window covers it. */

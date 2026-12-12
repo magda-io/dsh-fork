@@ -39,8 +39,16 @@ export interface ILayout {
    * @returns a signal aborted by the next navigation or layout disposal; check it before committing UI state.
    */
   beginNavigation(): AbortSignal
-  /** Toggle the sidebar panel (closed ⟷ contract default width). */
+  /** Toggle the sidebar panel (closed ⟷ contract default width); does nothing while navigation is hidden. */
   toggleSidebar(): void
+  /**
+   * Remove the navigation sidebar from this frame, for an embedding host that
+   * owns navigation itself. While at least one request is held, the left column
+   * has zero width at every viewport, its occupant and the frame's leading
+   * window controls are not rendered, and sidebar toggles do nothing.
+   * @returns a disposer that releases this request; the sidebar returns when the last one is released.
+   */
+  hideNavigation(): () => void
   /**
    * Report the right panel's presentation without changing its expanded state.
    * @param track - whether the normal panel width reserves a grid track,
@@ -56,6 +64,7 @@ export interface ILayout {
 /** Cross-plugin panel-action face (ctx.layout). */
 export class LayoutController implements ILayout {
   private navigation = new AbortController()
+  private navigationHolds = 0
 
   /**
    * @param panels - actions of the instance shared with the root entry.
@@ -92,6 +101,19 @@ export class LayoutController implements ILayout {
   /** Toggle the sidebar panel (closed ⟷ contract default width). */
   toggleSidebar(): void {
     this.panels.toggleSidebar()
+  }
+
+  /** @returns the disposer for one navigation-hiding request. */
+  hideNavigation(): () => void {
+    this.navigationHolds += 1
+    if (this.navigationHolds === 1) this.panels.setNavigationHidden(true)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.navigationHolds -= 1
+      if (this.navigationHolds === 0) this.panels.setNavigationHidden(false)
+    }
   }
 
   /** Report the right panel's track and fullscreen presentation. */

@@ -270,6 +270,23 @@ describe('AppFrame', () => {
     expect(queryByTestId('shell.leading-content')).toBeNull()
   })
 
+  it('removes the sidebar occupant, its rail and the leading seat while navigation is hidden', () => {
+    document.documentElement.dataset.platform = 'darwin'
+    const { frame, instance, queryByTestId } = mountFrame()
+    act(() => { instance.actions.setNavigationHidden(true) })
+    expect(tracks(frame)).toEqual([0, 0])
+    expect(frame.hasAttribute('data-navigation-hidden')).toBe(true)
+    expect(queryByTestId('sidebar-content')).toBeNull()
+    expect(queryByTestId('shell.leading-content')).toBeNull()
+    expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+    resize(800)
+    expect(tracks(frame)[0]).toBe(0)
+    delete document.documentElement.dataset.platform
+    act(() => { instance.actions.setNavigationHidden(false) })
+    expect(queryByTestId('sidebar-content')).toBeTruthy()
+    expect(tracks(frame)[0]).toBe(56)
+  })
+
   it('switches only the keyed main outlet when the active panel changes', () => {
     selectedSessionTitle = 'Session title'
     const { instance, frame, slotCalls, getByTestId } = mountFrame()

@@ -28,14 +28,28 @@ export function validateDocumentsDirectory(directory: string, platform: NodeJS.P
 }
 
 /**
+ * Validate the application directory name placed under the Documents directory.
+ * @param name - one directory name.
+ * @returns the same name.
+ */
+export function validateApplicationDirectory(name: string): string {
+  if (name === '' || name === '.' || name === '..' || /[/\\\u0000]/u.test(name)) {
+    throw new Error(`application directory must be one directory name: '${name}'`)
+  }
+  return name
+}
+
+/**
  * Resolve the first-use directory on the Host without creating files.
  * @param documentsDirectory - explicit deployment override for the system Documents directory.
+ * @param applicationDirectory - directory name between the Documents directory and the default Workspace.
  * @param signal - caller lifetime and lookup deadline.
  * @param internals - platform facts and native command runner.
  * @returns the absolute candidate path.
  */
 export async function defaultWorkspaceDirectory(
   documentsDirectory: string | undefined,
+  applicationDirectory: string,
   signal: AbortSignal,
   internals: DocumentsDirectoryInternals = {},
 ): Promise<string> {
@@ -74,5 +88,5 @@ export async function defaultWorkspaceDirectory(
   }
   directory = validateDocumentsDirectory(directory, platform)
   signal.throwIfAborted()
-  return paths.join(directory, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY)
+  return paths.join(directory, validateApplicationDirectory(applicationDirectory), DEFAULT_WORKSPACE_DIRECTORY)
 }
