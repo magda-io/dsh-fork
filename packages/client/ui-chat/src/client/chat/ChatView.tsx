@@ -100,8 +100,8 @@ const ChatNodeList = memo(function ChatNodeList({ entries, useChatGroup, pending
  */
 export function ChatView({
   useSession, useChat, useChatNode, useChatNodeProcess, useChatGroup, useConversation, useSessions, useStore, actions, renderSlot,
-  sessionId, openFile, openSkill, openExternalLink, loadOlder, loadThrough, loadImage, inspectCall, chatScroll, forkAt, fileMentions,
-  usePresentation, useProjection, t,
+  sessionId, openFile, openSkill, openExternalLink, resolveLink, loadOlder, loadThrough, loadImage, inspectCall, chatScroll, forkAt,
+  fileMentions, usePresentation, useProjection, t,
 }: ChatViewSlotProps) {
   const order = useChat(s => s.order)
   const groupedEntries = useConversation(snapshot => snapshot.views.grouped('chat')?.entries)
@@ -253,7 +253,12 @@ export function ChatView({
                 </button>
               </div>
             )}
-            <MarkdownDelegateProvider openExternalLink={openExternalLink} openFile={requestOpenFile} fileImages={fileImages}>
+            <MarkdownDelegateProvider
+              openExternalLink={openExternalLink}
+              openFile={requestOpenFile}
+              fileImages={fileImages}
+              resolveLink={resolveLink}
+            >
               <ChatNodeList
                 entries={entries}
                 pendingInputs={pendingInputs}

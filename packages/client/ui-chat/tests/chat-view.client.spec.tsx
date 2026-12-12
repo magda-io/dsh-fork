@@ -451,6 +451,7 @@ function makeHarness(
     openFile,
     openSkill,
     openExternalLink: vi.fn(),
+    resolveLink: () => undefined,
     loadOlder,
     loadThrough,
     loadImage: vi.fn(() => Promise.reject(new Error('not used'))),

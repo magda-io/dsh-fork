@@ -9,6 +9,22 @@ import type { ImageLightboxLabels } from '../ImageLightbox.tsx'
  */
 export type MarkdownExternalLinkHandler = (href: string) => void
 
+/** A Markdown destination the owner recognized and resolved. */
+export interface MarkdownResolvedLink {
+  /** Absolute HTTP(S) URL rendered as the anchor's href; a new tab opens it unless `activate` handles the click. */
+  readonly href: string
+  /** Handle an unmodified primary click instead of the browser; absent keeps native new-tab behavior. */
+  readonly activate?: (() => void) | undefined
+}
+
+/**
+ * Recognize one authored Markdown link destination before local-file
+ * classification and URL sanitization.
+ * @param url - destination exactly as authored.
+ * @returns the resolved link, or undefined to keep default handling.
+ */
+export type MarkdownLinkResolver = (url: string) => MarkdownResolvedLink | undefined
+
 /** Navigation capabilities supplied by the nearest Markdown owner. */
 export interface MarkdownDelegate {
   /** Image previews for decoded local paths in this owner's workspace. */
@@ -24,6 +40,8 @@ export interface MarkdownDelegate {
    * @param options - First line to reveal when the destination specifies a line or range.
    */
   readonly openFile?: ((path: string, options?: { line?: number }) => void) | undefined
+  /** Owner-recognized links, consulted for settled and streaming Markdown before any default handling. */
+  readonly resolveLink?: MarkdownLinkResolver | undefined
 }
 
 const MarkdownDelegateContext = createContext<MarkdownDelegate>({})
@@ -36,7 +54,7 @@ export interface MarkdownDelegateProviderProps extends MarkdownDelegate {
 /**
  * Scope Markdown navigation without threading callbacks through renderers.
  * Nested providers replace the enclosing capabilities. Handler changes reach cached links.
- * @param props - Child tree and its file and HTTP(S) link handlers.
+ * @param props - Child tree and its file, HTTP(S) and owner-recognized link handlers.
  * @returns the scoped child tree.
  */
 export function MarkdownDelegateProvider({
@@ -44,8 +62,12 @@ export function MarkdownDelegateProvider({
   openExternalLink,
   openFile,
   fileImages,
+  resolveLink,
 }: MarkdownDelegateProviderProps): ReactNode {
-  const delegate = useMemo(() => ({ openExternalLink, openFile, fileImages }), [openExternalLink, openFile, fileImages])
+  const delegate = useMemo(
+    () => ({ openExternalLink, openFile, fileImages, resolveLink }),
+    [openExternalLink, openFile, fileImages, resolveLink],
+  )
   return (
     <MarkdownDelegateContext.Provider value={delegate}>
       {children}

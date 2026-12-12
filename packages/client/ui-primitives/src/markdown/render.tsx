@@ -28,6 +28,7 @@ import { parseFileLink } from './file-link.ts'
 import { renderTexToReact } from './katex.tsx'
 import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
 import { useMarkdownDelegate } from './MarkdownDelegate.tsx'
+import type { MarkdownResolvedLink } from './MarkdownDelegate.tsx'
 import { HoverCard } from '../HoverCard.tsx'
 import { ImageLightbox } from '../ImageLightbox.tsx'
 import { ImagePreview } from '../ImagePreview.tsx'
@@ -569,13 +570,48 @@ function MarkdownAnchor({ href, glyph, children }: {
   )
 }
 
-/** Local destinations use the scoped file delegate after settlement. */
+/** Owner-recognized links first; then local destinations use the scoped file delegate after settlement. */
 function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true, streaming = false): ReactNode {
+  return <MarkdownDestination key={key} url={url} glyph={glyph} streaming={streaming}>{children}</MarkdownDestination>
+}
+
+function MarkdownDestination({ url, glyph, streaming, children }: {
+  readonly url: string
+  readonly glyph: boolean
+  readonly streaming: boolean
+  readonly children: ReactNode[]
+}): ReactNode {
+  const { resolveLink } = useMarkdownDelegate()
+  const resolved = resolveLink?.(url)
+  if (resolved !== undefined) return <ResolvedMarkdownLink link={resolved}>{children}</ResolvedMarkdownLink>
   const file = streaming ? undefined : parseFileLink(url)
   if (file !== undefined) {
-    return <MarkdownFileLink key={key} file={file} glyph={glyph}>{children}</MarkdownFileLink>
+    return <MarkdownFileLink file={file} glyph={glyph}>{children}</MarkdownFileLink>
   }
-  return renderSafeLink(normalizeUri(url), children, key, glyph)
+  return renderSafeLink(normalizeUri(url), children, url, glyph)
+}
+
+function ResolvedMarkdownLink({ link, children }: {
+  readonly link: MarkdownResolvedLink
+  readonly children: ReactNode[]
+}): ReactNode {
+  const href = sanitizeUrl(link.href)
+  if (href === '' || !['http:', 'https:'].includes(new URL(href).protocol)) return <>{children}</>
+  const { activate } = link
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={activate === undefined ? undefined : (event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        activate()
+      }}
+    >
+      {children}
+    </a>
+  )
 }
 
 function MarkdownFileLink({ file, glyph, children }: {
