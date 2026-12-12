@@ -17,7 +17,7 @@
  */
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
-import z from '@deepseek-ai/schemastery'
+import { CONFIG_GLOBAL, Config } from '../config.ts'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
@@ -98,29 +98,15 @@ export const inject = [
   'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts',
 ]
 
-/** Workspace browser runtime configuration. */
-export interface Config {
-  /**
-   * The deployment owns the Workspace set: the browser, picker and keyboard
-   * commands offer no way to add or delete a Workspace.
-   */
-  managedWorkspaces?: boolean
-}
-
-/** Validated Workspace browser runtime configuration. */
-export const Config: z<Config> = z.object({
-  managedWorkspaces: z.boolean().default(false),
-})
 
 /**
  * Register the browser and picker once their slot declarations are on the
  * ledger. Inject factories return plain callbacks; data reads use the
  * framework's global hooks.
  * @param ctx - client root context.
- * @param config - validated Workspace browser configuration.
  */
-export function apply(ctx: Context, config: Config = Config({})): void {
-  const managedWorkspaces = config.managedWorkspaces === true
+export function apply(ctx: Context): void {
+  const { managedWorkspaces } = Config((globalThis as Record<string, unknown>)[CONFIG_GLOBAL] ?? {})
   const sessions = ctx.get('sessions') as ISessions
   const workspaces = ctx.get('workspaces') as IWorkspaces
   // One viewing-store instance, created here as ui-layout does for its layout
