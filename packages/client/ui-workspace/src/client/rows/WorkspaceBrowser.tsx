@@ -251,8 +251,8 @@ type SessionTreeProps = Pick<
   onLeaveArchivedOnly: () => void
   /** Open the browser-owned rename dialog for a real Workspace group. */
   onRenameRequest: (workspaceId: WorkspaceId, currentTitle: string) => void
-  /** Open the browser-owned delete-confirmation dialog for a real Workspace group. */
-  onDeleteRequest: (workspaceId: WorkspaceId, currentTitle: string) => void
+  /** Open the browser-owned delete-confirmation dialog for a real Workspace group; absent offers no delete action. */
+  onDeleteRequest?: ((workspaceId: WorkspaceId, currentTitle: string) => void) | undefined
   /** Open the rename dialog from a row title double-click. */
   onSessionRenameRequest: (sessionId: SessionNode['id'], currentTitle: string) => void
   /** One Session chosen from search that must be exposed and scrolled into view. */
@@ -519,9 +519,11 @@ function SessionTree({
               /* v8 ignore next -- narrowing guard: the actions object exists only for real-workspace groups. */
                 if (group.workspaceId !== undefined) onRenameRequest(group.workspaceId, group.label)
               },
-              delete: () => {
-              /* v8 ignore next -- narrowing guard: the actions object exists only for real-workspace groups. */
-                if (group.workspaceId !== undefined) onDeleteRequest(group.workspaceId, group.label)
+              ...onDeleteRequest === undefined ? {} : {
+                delete: () => {
+                /* v8 ignore next -- narrowing guard: the actions object exists only for real-workspace groups. */
+                  if (group.workspaceId !== undefined) onDeleteRequest(group.workspaceId, group.label)
+                },
               },
             }}
         />
@@ -848,6 +850,7 @@ export function WorkspaceBrowser({
   notifyArchivedNotOpenable,
   renameWorkspace,
   deleteWorkspace,
+  managedWorkspaces,
   insertWorkspaceBefore,
   unarchiveSession,
   createWorkspace,
@@ -1284,7 +1287,7 @@ export function WorkspaceBrowser({
           {/* Adding is the button's one action, so a composition with no
               picking affordance has nothing to offer here: the region hides the
               button rather than leaving a dead one in the header. */}
-          {directoryFlowAvailable && (
+          {directoryFlowAvailable && !managedWorkspaces && (
             <Tooltip label={t('workspace.add')} shortcutKeys={addShortcut?.keys} side="bottom" delayMs={500}>
               <button
                 ref={wsPlusRef}
@@ -1411,7 +1414,7 @@ export function WorkspaceBrowser({
                   setRenameDraft(displayTitle)
                   setRenameError(null)
                 }}
-                onDeleteRequest={(workspaceId, title) => {
+                onDeleteRequest={managedWorkspaces ? undefined : (workspaceId, title) => {
                   setDeleteTarget({ workspaceId, title })
                   setDeleteError(null)
                 }}

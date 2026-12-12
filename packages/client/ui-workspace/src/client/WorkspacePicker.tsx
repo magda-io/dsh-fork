@@ -47,6 +47,8 @@ export interface WorkspacePickFlowProps {
   onBusyChange?: (busy: boolean) => void
   /** Only offer the add action, hide existing workspaces. */
   addOnly?: boolean
+  /** Offer the add action when a directory flow is composed; false lists existing Workspaces only. */
+  addable?: boolean
   /** Menu opening direction relative to the anchor. */
   side?: 'bottom' | 'top' | 'right'
   /** Currently active workspace (trailing check in the picker list). */
@@ -69,6 +71,7 @@ export function WorkspacePickFlow({
   onPick,
   onClose,
   addOnly = false,
+  addable = true,
   onBusyChange,
   side = 'bottom',
   selectedId,
@@ -103,7 +106,7 @@ export function WorkspacePickFlow({
   useEffect(() => {
     if (flowOpen && !flowAvailable) setFlowOpen(false)
   }, [flowOpen, flowAvailable])
-  const addEntries: MenuEntry[] = flowAvailable
+  const addEntries: MenuEntry[] = flowAvailable && addable
     ? [{ id: ADD_WORKSPACE, label: t('menu.addWorkspace'), icon: <IconPlusOutlineRegular size={16} />, disabled: flowBusy }]
     : []
   // With workspaces listed, the add action pins below the scroll region
@@ -235,6 +238,7 @@ export function WorkspacePicker({
   onPick,
   onClose,
   createWorkspace,
+  managedWorkspaces,
   useDirectoryFlow,
   renderSlot,
   t,
@@ -248,6 +252,7 @@ export function WorkspacePicker({
       createWorkspace={createWorkspace}
       useDirectoryFlow={useDirectoryFlow}
       renderDirectoryFlow={owner => renderSlot('conversation.hero.workspace.directoryFlow', owner)}
+      addable={!managedWorkspaces}
       selectedId={selectedId}
       onPick={onPick}
       onClose={onClose}

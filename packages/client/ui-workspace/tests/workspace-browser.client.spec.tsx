@@ -131,6 +131,7 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     notifyArchivedNotOpenable: vi.fn(),
     renameWorkspace: vi.fn(async () => {}),
     deleteWorkspace: vi.fn(async () => {}),
+    managedWorkspaces: false,
     unarchiveSession: vi.fn(async () => {}),
     insertWorkspaceBefore: vi.fn(async () => {}),
     createWorkspace: vi.fn(async () => workspace('created', [])),
@@ -2320,6 +2321,14 @@ describe('WorkspaceBrowser', () => {
     fireEvent.change(screen.getByLabelText('工作区名称'), { target: { value: 'Other' } })
     fireEvent.click(screen.getByRole('button', { name: '重命名' }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('denied') })
+  })
+
+  it('offers neither the add button nor Workspace deletion for managed Workspaces', () => {
+    mount({ useWorkspaces: hook(workspaceState([workspace('alpha', ['session'], 'Alpha')])), managedWorkspaces: true })
+    expect(screen.queryByRole('button', { name: '添加工作区' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '工作区“Alpha”的操作' }))
+    expect(screen.getByRole('menuitem', { name: '重命名' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: '删除工作区' })).toBeNull()
   })
 
   it('confirms Workspace deletion, explains retention, and blocks duplicate submission', async () => {
