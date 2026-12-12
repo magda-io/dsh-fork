@@ -120,6 +120,7 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     updateQueue: vi.fn(() => Promise.resolve()),
     notify: vi.fn(),
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
+    isSubmissionAnnotation: () => false,
     ...injected,
   }
 }
@@ -588,6 +589,35 @@ describe('QueueDock', () => {
       expect(updateQueue).toHaveBeenCalledWith(iid('i-edit'), {
         kind: 'edit',
         content: [{ type: 'text', text: 'after' }],
+      })
+    })
+  })
+
+  it('hides preparer-appended blocks from the preview and editor and keeps them on save', async () => {
+    const annotation = '<page-context>{}</page-context>'
+    const snap = snapshotWith([{ ...row('i-edit', 'before'), content: [{ type: 'text', text: 'before' }, { type: 'text', text: annotation }] }])
+    const source = liveSession(snap)
+    const updateQueue = vi.fn(() => Promise.resolve())
+    const { getByLabelText, container } = render(
+      <QueueDock
+        {...kitFor(snap, { updateQueue, isSubmissionAnnotation: text => text === annotation })}
+        useSession={source.useSession}
+        useProjection={source.useProjection}
+      />,
+    )
+
+    expect(container.textContent).toContain('before')
+    expect(container.textContent).not.toContain('page-context')
+    fireEvent.click(getByLabelText('编辑排队消息'))
+    const editor = getByLabelText('编辑排队消息') as HTMLTextAreaElement
+    expect(editor.value).toBe('before')
+    fireEvent.change(editor, { target: { value: 'after' } })
+    fireEvent.keyDown(editor, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(updateQueue).toHaveBeenCalledWith(iid('i-edit'), {
+        kind: 'edit',
+        content: [{ type: 'text', text: 'after' }, { type: 'text', text: annotation }],
       })
     })
   })

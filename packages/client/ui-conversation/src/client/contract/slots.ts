@@ -189,6 +189,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'conversation.hero.workspace': { kind: 'single'; scope: 'root'; owner: EmptyWorkspaceOwnerProps }
     /** Brand mark shown before the blank-session headline. */
     'conversation.hero.brand.mark': { kind: 'single'; scope: 'root'; owner: HeroBrandMarkOwnerProps }
+    /** Replacement for the blank-session headline text and its preview badge; absent keeps the localized headline. */
+    'conversation.hero.brand.title': { kind: 'single'; scope: 'root'; owner: HeroBrandTitleOwnerProps }
+    /** Optional content between the blank-session headline and the composer; absent renders nothing. */
+    'conversation.hero.description': { kind: 'single'; scope: 'root' }
     /** Agent-preset control staged for a New Session. */
     'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe'; owner: HeroAgentPresetOwnerProps }
     /** Full-width entries above the composer card. */
@@ -234,6 +238,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
         'conversation.composer.bar': { kind: 'single'; scope: 'session-maybe' }
         'conversation.input.dock': { kind: 'list'; scope: 'session' }
         'conversation.hero.brand.mark': { kind: 'single'; scope: 'root' }
+        'conversation.hero.brand.title': { kind: 'single'; scope: 'root' }
+        'conversation.hero.description': { kind: 'single'; scope: 'root' }
         'conversation.hero.workspace': { kind: 'single'; scope: 'root' }
         'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe' }
       }
@@ -446,6 +452,12 @@ export interface HeroBrandMarkOwnerProps {
   /** Requested square edge in pixels. */
   size: number
   /** Host class preserving the surrounding mark geometry. */
+  className?: string | undefined
+}
+
+/** Presentation props supplied to the blank-session headline replacement. */
+export interface HeroBrandTitleOwnerProps {
+  /** Host class preserving the headline's text group layout. */
   className?: string | undefined
 }
 
