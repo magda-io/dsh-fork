@@ -13,6 +13,7 @@ function fakePanels(): PanelActions {
     setRightbar: vi.fn(),
     openRightbar: vi.fn(),
     closeRightbar: vi.fn(),
+    setNavigationHidden: vi.fn(),
   }
 }
 
@@ -42,6 +43,22 @@ describe('LayoutController', () => {
 
     expect(panels.toggleSidebar).toHaveBeenCalledTimes(1)
     expect(panels.setSidebar).not.toHaveBeenCalled()
+  })
+
+  it('hides navigation while any request is held and releases each request once', () => {
+    const panels = fakePanels()
+    const service = new LayoutController(panels, () => true, createSnapshotStore({ activePanelId: null }))
+
+    const first = service.hideNavigation()
+    const second = service.hideNavigation()
+    expect(panels.setNavigationHidden).toHaveBeenCalledTimes(1)
+    expect(panels.setNavigationHidden).toHaveBeenLastCalledWith(true)
+    first()
+    first()
+    expect(panels.setNavigationHidden).toHaveBeenCalledTimes(1)
+    second()
+    expect(panels.setNavigationHidden).toHaveBeenCalledTimes(2)
+    expect(panels.setNavigationHidden).toHaveBeenLastCalledWith(false)
   })
 
   it('forwards panel selection and returning to the Conversation without changing geometry', () => {
